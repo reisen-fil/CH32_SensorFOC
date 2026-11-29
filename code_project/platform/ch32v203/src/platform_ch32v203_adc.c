@@ -45,7 +45,6 @@ static bool plat_ch32v203_adc_clock_enable(uintptr_t instance)
     } else {
         PLAT_RCC_APB2_CLOCK_ENABLE(PLAT_RCC_APB2_ADC2);
     }
-    PLAT_RCC_AHB_CLOCK_ENABLE(PLAT_RCC_AHB_DMA1);
 
     return true;
 }
@@ -383,6 +382,22 @@ static bool plat_ch32v203_adc_get_flag(uintptr_t instance, uint8_t flag)
     return (ADC_GetFlagStatus((PLAT_ADC_INSTANCE_TYPE *)(instance), flag) != PLAT_RESET);
 }
 
+/**
+ * @brief 查询 ADC 中断状态（ADC_GetITStatus）。
+ * @param instance ADC 实例基地址。
+ * @param it 中断源，取 PLAT_ADC_IT_x。
+ * @retval true 中断状态有效（状态标志与中断使能均满足）。
+ * @retval false 实例非法或中断状态无效。
+ */
+static bool plat_ch32v203_adc_get_it_status(uintptr_t instance, uint16_t it)
+{
+    if (!plat_ch32v203_adc_is_valid(instance)) {
+        return false;
+    }
+
+    return (ADC_GetITStatus((PLAT_ADC_INSTANCE_TYPE *)(instance), it) != PLAT_RESET);
+}
+
 /** @brief CH32V203 ADC 操作函数表（本文件私有）。 */
 static const platform_ch32v203_adc_ops_t s_adc_ops = {
     .pf_clock_enable = plat_ch32v203_adc_clock_enable,
@@ -402,7 +417,8 @@ static const platform_ch32v203_adc_ops_t s_adc_ops = {
     .pf_irq_enable = plat_ch32v203_adc_irq_enable,
     .pf_get_value = plat_ch32v203_adc_get_value,
     .pf_get_injected_value = plat_ch32v203_adc_get_injected_value,
-    .pf_get_flag = plat_ch32v203_adc_get_flag
+    .pf_get_flag = plat_ch32v203_adc_get_flag,
+    .pf_get_it_status = plat_ch32v203_adc_get_it_status
 };
 
 /** @brief CH32V203 ADC 操作函数表指针（对外绑定的 MCU 抽象接口）。 */

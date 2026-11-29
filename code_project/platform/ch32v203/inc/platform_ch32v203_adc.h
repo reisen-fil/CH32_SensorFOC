@@ -157,6 +157,8 @@ typedef struct {
     uint16_t (*pf_get_injected_value)(uintptr_t instance, uint8_t rank);
     /** @brief 查询状态标志（PLAT_ADC_FLAG_x）。 */
     bool (*pf_get_flag)(uintptr_t instance, uint8_t flag);
+    /** @brief 查询 ADC 中断状态（ADC_GetITStatus）。 */
+    bool (*pf_get_it_status)(uintptr_t instance, uint16_t it);
 } platform_ch32v203_adc_ops_t;
 
 /** @brief CH32V203 ADC 操作函数表指针（在 platform_ch32v203_adc.c 中组装）。 */

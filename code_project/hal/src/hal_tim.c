@@ -76,7 +76,7 @@ static const hal_tim_config_t s_tim_motor_config = {
     .p_user_data = NULL
 };
 
-/** @brief TIM2 基础时基配置：PSC=71、ARR=9999、向上计数、无中断（drv_TIM2_Count_Init）。 */
+/** @brief TIM2 基础时基配置：PSC=71、ARR=9999、向上计数、无中断（drv_TIM2_Count_Init），单次计数时间为0.5us。 */
 static const hal_tim_config_t s_tim_timebase_config = {
     .time_base = {
         .period = HAL_TIM_TIMEBASE_PERIOD,

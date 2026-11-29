@@ -1,150 +1,124 @@
 /**
  * @file app_system.c
- * @brief 应用系统生命周期与周期调度实现。
- * @details 该模块通过对象状态和操作表组织应用系统功能；具体硬件访问由下层适配实现。
+ * @brief BSP、Service、App 三层初始化编排。
  */
 #include "app_system.h"
+
+#include "bsp_current_sense.h"
+#include "bsp_analog_sense.h"
+#include "bsp_comm_mgr.h"
+#include "bsp_encoder.h"
+#include "bsp_led.h"
+#include "bsp_motor_ctrl.h"
+#include "bsp_param_store.h"
+#include "hal_adc.h"
+#include "svc_foc.h"
+
 #include <stddef.h>
 
-// static bool app_system_is_object_valid(const app_system_t *p_object)
-// {
-//     return (p_object != NULL) && (p_object->p_vtable != NULL);
-// }
-
-// static app_system_status_enum app_system_default_init(app_system_t *p_object)
-// {
-//     (void)p_object;
-//     /* TODO: Initialize Service objects, App objects, clocks, and board-independent resources. */
-//     return app_system_ok;
-// }
-
-// static app_system_status_enum app_system_default_deinit(app_system_t *p_object)
-// {
-//     (void)p_object;
-//     /* TODO: Deinitialize application and Service objects in dependency order. */
-//     return app_system_ok;
-// }
-
-// static app_system_status_enum app_system_default_process(
-//     app_system_t *p_object,
-//     uint32_t elapsed_us)
-// {
-//     (void)p_object;
-//     (void)elapsed_us;
-//     /* TODO: Dispatch state machine, FOC control, protection, and telemetry processing. */
-//     return app_system_ok;
-// }
-
-// static app_system_status_enum app_system_default_idle(app_system_t *p_object)
-// {
-//     (void)p_object;
-//     /* TODO: Add low-priority application work and background diagnostics. */
-//     return app_system_ok;
-// }
-
-// static const app_system_vtable_t s_app_system_default_vtable = {
-//     .pf_init = app_system_default_init,
-//     .pf_process = app_system_default_process,
-//     .pf_idle = app_system_default_idle
-// };
-
-// app_system_status_enum app_system_bind(
-//     app_system_t *p_object,
-//     const app_system_vtable_t *p_vtable,
-//     const app_system_config_t *p_config,
-//     void *p_user_data)
-// {
-//     if ((p_object == NULL) || (p_vtable == NULL) || (p_config == NULL)) {
-//         return app_system_err_param;
-//     }
-//     p_object->p_vtable = p_vtable;
-//     p_object->state = app_system_state_reset;
-//     p_object->config = *p_config;
-//     p_object->p_foc_control = NULL;
-//     p_object->p_state_machine_service = NULL;
-//     p_object->p_communication_service = NULL;
-//     p_object->p_user_data = p_user_data;
-//     return app_system_ok;
-// }
-
-// app_system_status_enum app_system_create(
-//     app_system_t *p_object,
-//     const app_system_config_t *p_config)
-// {
-//     return app_system_bind(
-//         p_object, &s_app_system_default_vtable, p_config, NULL);
-// }
-
-// app_system_status_enum app_system_bind_dependencies(
-//     app_system_t *p_object,
-//     app_foc_control_t *p_foc_control,
-//     svc_state_machine_t *p_state_machine_service,
-//     svc_communication_t *p_communication_service)
-// {
-//     if (p_object == NULL) {
-//         return app_system_err_param;
-//     }
-//     p_object->p_foc_control = p_foc_control;
-//     p_object->p_state_machine_service = p_state_machine_service;
-//     p_object->p_communication_service = p_communication_service;
-//     return app_system_ok;
-// }
-
-// app_system_status_enum app_system_init(app_system_t *p_object)
-// {
-//     app_system_status_enum status;
-//     if ((!app_system_is_object_valid(p_object)) ||
-//         (p_object->p_vtable->pf_init == NULL)) {
-//         return app_system_err_param;
-//     }
-//     status = p_object->p_vtable->pf_init(p_object);
-//     p_object->state = (status == app_system_ok) ?
-//                       app_system_state_ready : app_system_state_fault;
-//     return status;
-// }
-
-// app_system_status_enum app_system_process(
-//     app_system_t *p_object,
-//     uint32_t elapsed_us)
-// {
-//     if ((!app_system_is_object_valid(p_object)) ||
-//         (p_object->p_vtable->pf_process == NULL)) {
-//         return app_system_err_param;
-//     }
-//     return p_object->p_vtable->pf_process(p_object, elapsed_us);
-// }
-
-// app_system_status_enum app_system_idle(app_system_t *p_object)
-// {
-//     if ((!app_system_is_object_valid(p_object)) ||
-//         (p_object->p_vtable->pf_idle == NULL)) {
-//         return app_system_err_param;
-//     }
-//     return p_object->p_vtable->pf_idle(p_object);
-// }
-
-// app_system_state_enum app_system_get_state(const app_system_t *p_object)
-// {
-//     if (p_object == NULL) {
-//         return app_system_state_fault;
-//     }
-//     return p_object->state;
-// }
-
-
-/* USART3 中断线触发+空闲中断接收测试 */
-
-PLAT_ISR_DEFINE(PLAT_ISR_USART3)
+app_system_status_enum app_sys_init(void)
 {
-    // bool is_set;
-          
-    hal_uart_ops->pf_rx_idle_handler(&hal_uart_comm);
+    PLAT_PFIC_PRIORITY_GROUP_CONFIG(PLAT_PFIC_PRIORITY_GROUP_1); /* PFIC中断分组 */ 
+
+    /* 板级前置：ADCCLK = PCLK2/8（与规则实例构建取同一分频值，幂等；
+     * 须在 ADC 使能/校准之前设置） */
+    PLAT_RCC_ADC_CLOCK_CONFIG(PLAT_RCC_ADC_CLOCK_DIV8);
+    if(plat_ch32v203_dma_ops->pf_clock_enable() != true) {
+       return app_sys_error;
+    }     /* DMA时钟配置 */
+
+    if(hal_gpio_ops->pf_build(&hal_gpio_io_test,
+                            hal_gpio_io_test_pin_table,
+                            HAL_GPIO_TABLE_COUNT(hal_gpio_io_test_pin_table)) != hal_gpio_ok) {
+        return app_sys_error;                          
+    }       /* 调试引脚配置 */
+         
+    if(hal_tim_ops->pf_build(&hal_tim_timebase,
+                            hal_tim_role_timebase) != hal_tim_ok) {
+        return app_sys_error;                            
+    }       /* 计数时基配置 (0.5us) */
+    
+    return app_system_ok;
 }
 
+app_system_status_enum app_system_init_bsp(void)
+{
+    if (bsp_led_ops->pf_init(&bsp_led_display) != bsp_led_ok) {
+        return app_system_err_bsp;
+    }
+    if (bsp_encoder_mt6701_ops->pf_init(&bsp_encoder_mt6701) != bsp_encoder_ok) {
+        return app_system_err_bsp;
+    }
+    /* Start TIM1 before ADC2, since TIM1_TRGO triggers the injected conversion. */
+    if (bsp_motor_ctrl_ops->pf_init(&bsp_motor_ctrl_three_phase) != bsp_motor_ctrl_ok) {
+        return app_system_err_bsp;
+    }
+    if (bsp_current_sense_ops->pf_init(&bsp_current_sense_three_phase) !=
+        bsp_current_sense_ok) {
+        return app_system_err_bsp;
+    }
+    if (bsp_analog_sense_ops->pf_init(&bsp_analog_sense_board) !=
+        bsp_analog_sense_ok) {
+        return app_system_err_bsp;
+    }    
+    if (bsp_param_store_ops->pf_init(&bsp_param_store_board) != bsp_param_store_ok) {
+        return app_system_err_bsp;
+    }
+    if (bsp_comm_mgr_ops->pf_init(&bsp_comm_mgr_debug) != bsp_comm_mgr_ok) {
+        return app_system_err_bsp;
+    }
 
+    return app_system_ok;
+}
 
+app_system_status_enum app_system_init_service(void)
+{
+    if (svc_foc_ops->pf_init(&svc_foc_motor) != svc_foc_ok) {
+        return app_system_err_service;
+    }
 
+    return app_system_ok;
+}
 
+app_system_status_enum app_system_init_app(void)
+{
+    if (app_foc_control_ops->pf_init(&app_foc_control_motor) != app_foc_control_ok) {
+        return app_system_err_app;
+    }
 
+    return app_system_ok;
+}
 
+app_system_status_enum app_system_enable_irqs(void)
+{
+    if (bsp_comm_mgr_ops->pf_get_state(&bsp_comm_mgr_debug) !=
+        bsp_comm_mgr_state_enabled) {
+        return app_system_err_irq;
+    }
+    if (bsp_comm_mgr_ops->pf_enable_rx_irq(&bsp_comm_mgr_debug, true) !=
+        bsp_comm_mgr_ok) {
+        return app_system_err_irq;
+    }
 
+    if (hal_adc_ops->pf_enable_injected_irq(&hal_adc_injected, true) != hal_adc_ok) {
+        return app_system_err_irq;
+    }
+
+    return app_system_ok;
+}
+
+static const app_system_ops_t s_app_system_ops = {
+    .pf_init_sys = app_sys_init,
+    .pf_init_bsp = app_system_init_bsp,
+    .pf_init_service = app_system_init_service,
+    .pf_init_app = app_system_init_app,
+    .pf_enable_irqs = app_system_enable_irqs
+};
+
+const app_system_ops_t *const app_system_ops = &s_app_system_ops;
+
+/* USART3 IDLE/DMA 接收中断服务：转交 HAL 完成标志清除与回调通知。 */
+PLAT_ISR_DEFINE(PLAT_ISR_USART3)
+{
+    hal_uart_ops->pf_rx_idle_handler(&hal_uart_comm);
+}

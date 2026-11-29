@@ -194,7 +194,6 @@ hal_uart_status_enum hal_uart_init(hal_uart_t *p_object)
     platform_config.mode = p_object->config.mode;
 
     if ((!plat_ch32v203_uart_ops->pf_clock_enable(instance)) ||
-        (!plat_ch32v203_dma_ops->pf_clock_enable()) ||
         (!plat_ch32v203_uart_ops->pf_deinit(instance)) ||
         (!plat_ch32v203_uart_ops->pf_config(instance, &platform_config))) {
         p_object->state = hal_uart_state_error;

@@ -178,6 +178,18 @@ hal_adc_status_enum hal_adc_get_flag(const hal_adc_t *p_object,
                                      uint8_t flag,
                                      bool *p_is_set);
 
+/**
+ * @brief 查询 ADC 中断状态（状态标志与中断使能均满足）。
+ * @param p_object ADC 对象指针。
+ * @param it 中断源，取 PLAT_ADC_IT_x。
+ * @param p_is_set 输出：true = 中断有效，false = 中断无效。
+ * @retval hal_adc_ok 操作成功。
+ * @retval hal_adc_err_param 对象未绑定或输出指针为空。
+ */
+hal_adc_status_enum hal_adc_get_it_status(const hal_adc_t *p_object,
+                                          uint16_t it,
+                                          bool *p_is_set);
+
 /** @brief 查询ADC对象当前状态。 */
 hal_adc_state_enum hal_adc_get_state(const hal_adc_t *p_object);
 
@@ -239,6 +251,10 @@ typedef struct {
     hal_adc_status_enum (*pf_get_flag)(const hal_adc_t *p_object,
                                        uint8_t flag,
                                        bool *p_is_set);
+    /** @brief 查询 ADC 中断状态（见 hal_adc_get_it_status）。 */
+    hal_adc_status_enum (*pf_get_it_status)(const hal_adc_t *p_object,
+                                            uint16_t it,
+                                            bool *p_is_set);
     /** @brief 查询对象状态（见 hal_adc_get_state）。 */
     hal_adc_state_enum (*pf_get_state)(const hal_adc_t *p_object);
 

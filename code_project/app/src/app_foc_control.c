@@ -618,10 +618,10 @@ bool irq_count = 0;
 
 PLAT_ISR_DEFINE(PLAT_ISR_ADC1_2)
 {
-    bool is_set;
-    (void)hal_adc_ops->pf_get_flag(&hal_adc_injected, PLAT_ADC_FLAG_JEOC, &is_set);
-
-    if(is_set)
+    bool is_set = false;
+    if ((hal_adc_ops->pf_get_it_status(&hal_adc_injected,
+                                       PLAT_ADC_IT_JEOC,
+                                       &is_set) == hal_adc_ok) && is_set)
     {
         PLAT_PERIPH_ADC2->STATR &= ~(0x04);
 

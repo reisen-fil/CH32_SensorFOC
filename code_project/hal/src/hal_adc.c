@@ -396,10 +396,27 @@ hal_adc_status_enum hal_adc_get_flag(const hal_adc_t *p_object,
 }
 
 /**
- * @brief 返回ADC对象当前状态。
- * @param p_object 模块对象指针。
- * @return 返回当前对象状态或接口执行结果。
+ * @brief 查询 ADC 中断状态（状态标志与中断使能均满足）。
+ * @param p_object ADC 对象指针。
+ * @param it 中断源，取 PLAT_ADC_IT_x。
+ * @param p_is_set 输出：true = 中断有效，false = 中断无效。
+ * @retval hal_adc_ok 操作成功。
+ * @retval hal_adc_err_param 对象未绑定或输出指针为空。
  */
+hal_adc_status_enum hal_adc_get_it_status(const hal_adc_t *p_object,
+                                           uint16_t it,
+                                           bool *p_is_set)
+{
+    if ((!hal_adc_is_object_valid(p_object)) || (p_is_set == NULL)) {
+        return hal_adc_err_param;
+    }
+
+    *p_is_set = plat_ch32v203_adc_ops->pf_get_it_status(
+        p_object->base_address, it);
+
+    return hal_adc_ok;
+}
+
 hal_adc_state_enum hal_adc_get_state(const hal_adc_t *p_object)
 {
     if (p_object == NULL) {
@@ -433,10 +450,6 @@ static hal_adc_status_enum hal_adc_build_reguler(hal_adc_t *p_object)
         != hal_gpio_ok) {
         return hal_adc_err_state;
     }
-
-    /* 板级前置：ADCCLK = PCLK2/8（ADC1/ADC2 共用同一分频器，须在 ADC 使能/校准之前设置）
-     * PCLK2 = 72MHz 时 ADCCLK = 9MHz，满足数据手册 fADC ≤ 14MHz 的要求。 */
-    PLAT_RCC_ADC_CLOCK_CONFIG(PLAT_RCC_ADC_CLOCK_DIV8);
 
     status = hal_adc_bind(p_object, (uintptr_t)PLAT_PERIPH_ADC1,
                           &s_adc_reguler_config);
@@ -476,10 +489,6 @@ static hal_adc_status_enum hal_adc_build_injected(hal_adc_t *p_object)
 {
     hal_adc_status_enum status;
     uint8_t index;
-
-    /* 板级前置：ADCCLK = PCLK2/8（与规则实例构建取同一分频值，幂等；
-     * 须在 ADC 使能/校准之前设置） */
-    // PLAT_RCC_ADC_CLOCK_CONFIG(PLAT_RCC_ADC_CLOCK_DIV8);
 
     // 在opamp外设初始化函数中已经进行引脚配置，在BSP层初始化时会进行调用
 
@@ -564,6 +573,7 @@ static const hal_adc_ops_t s_hal_adc_ops = {
     .pf_get_injected_value = hal_adc_get_injected_value,
     .pf_enable_injected_irq = hal_adc_enable_injected_irq,
     .pf_get_flag = hal_adc_get_flag,
+    .pf_get_it_status = hal_adc_get_it_status,
     /* 备用接口：与同名 HAL 函数一一对应，供外部按需接入 */
     .pf_get_value = hal_adc_get_value,  // 规则组非连续模式单次读取会用到    
     .pf_start = hal_adc_start,

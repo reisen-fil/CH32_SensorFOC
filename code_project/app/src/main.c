@@ -19,71 +19,43 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#define APP_CONTROL_PERIOD_US (1000U)
+// #define APP_CONTROL_PERIOD_US (1000U)
 
-#define FLASH_BASE_ADDR     (0x08000000)
+// #define FLASH_BASE_ADDR     (0x08000000)
 
-bsp_encoder_status_enum MT6701_Flag,MT6701_status;
-bsp_param_store_status_enum Init_Flag,Write_Flag;
+// bsp_encoder_status_enum MT6701_Flag,MT6701_status;
+// bsp_param_store_status_enum Init_Flag,Write_Flag;
 
-float mech_angle_pu,ele_angle_pu = 0.0f;
-float comm_mgr_angle_pu[2]={0};
+// float mech_angle_pu,ele_angle_pu = 0.0f;
+// float comm_mgr_angle_pu[2]={0};
 
-bsp_comm_mgr_status_enum comm_mgr_rx_flag;
-uint16_t comm_mgr_rx_length = 0U;
-uint8_t comm_mgr_rx_frame[BSP_COMM_MGR_RX_FRAME_BUFFER_SIZE] = {0};
+// bsp_comm_mgr_status_enum comm_mgr_rx_flag;
+// uint16_t comm_mgr_rx_length = 0U;
+// uint8_t comm_mgr_rx_frame[BSP_COMM_MGR_RX_FRAME_BUFFER_SIZE] = {0};
 
-volatile uint32_t dbg_lock, dbg_eop_erase, dbg_eop_pgm, dbg_pgerr, dbg_rb, dbg_wpr, dbg_rpr, dbg_cfgr0, dbg_lock_1;
+// volatile uint32_t dbg_lock, dbg_eop_erase, dbg_eop_pgm, dbg_pgerr, dbg_rb, dbg_wpr, dbg_rpr, dbg_cfgr0, dbg_lock_1;
 
 int main(void)
 {
-    // app_system_t app_system;
-    // app_system_config_t system_config = {
-    //     .control_period_us = APP_CONTROL_PERIOD_US,
-    //     .communication_period_us = 10000U,
-    //     .p_user_data = NULL
-    // };
+    /* 统一配置部分 */
+    if (app_system_ops->pf_init_sys() != app_system_ok) {
+        for (;;) {
+        }
+    }
+    
+    /* 外设对象配置部分 */
+    if ((app_system_ops->pf_init_bsp() != app_system_ok) ||
+        (app_system_ops->pf_init_service() != app_system_ok) ||
+        (app_system_ops->pf_init_app() != app_system_ok)) {
+        for (;;) {
+        }
+    }
 
-    // if (app_system_create(&app_system, &system_config) != app_system_ok) {
-    //     return -1;
-    // }
-
-    // if (app_system_init(&app_system) != app_system_ok) {
-    //     return -1;
-    // }
-
-    // for (;;) {
-    //     (void)app_system_process(
-    //         &app_system, system_config.control_period_us);
-    //     (void)app_system_idle(&app_system);
-    // }
-
-    // LED 状态显示（BSP 层）：bsp_led_init 内部完成 LED 引脚组构建与两灯绑定
-    // (void)bsp_led_init(&bsp_led_display);
-    // (void)bsp_set_green_led(&bsp_led_display);   /* 状态正常：绿灯亮、红灯灭 */
-    // (void)bsp_set_red_led(&bsp_led_display);     /* 状态异常：红灯亮、绿灯灭 */
-    // 经 BSP LED 函数表等价调用
-    // (void)bsp_led_ops->pf_init(&bsp_led_display);
-
-    // (void)bsp_led_ops->pf_set_green(&bsp_led_display);
-    // (void)bsp_led_ops->pf_set_red(&bsp_led_display);
-    // 当前显示状态：bsp_led_display.indicator（normal / abnormal）
-
-
-    /* bsp_encoder test */ 
-    // MT6701_status = bsp_encoder_mt6701_ops->pf_init(&bsp_encoder_mt6701);
-    // MT6701_Flag = bsp_encoder_mt6701_ops->pf_get_mechanical_angle(&bsp_encoder_mt6701);
-
-    // hal_tim_ops->pf_motor_pwm_config(&hal_tim_motor);
-
-    // hal_tim_ops->pf_set_compare(&hal_tim_motor,1,7500);
-    // hal_tim_ops->pf_set_compare(&hal_tim_motor,2,7500);
-    // hal_tim_ops->pf_set_compare(&hal_tim_motor,3,15000);
-
-    /* bsp_motor_ctrl test */ 
-    // bsp_motor_ctrl_ops->pf_init(&bsp_motor_ctrl_three_phase);
-    // bsp_motor_ctrl_ops->pf_set_duty(&bsp_motor_ctrl_three_phase,3000,1500,600);
-
+    /* 中断使能部分 */
+    if (app_system_ops->pf_enable_irqs() != app_system_ok) {
+        for (;;) {
+        }
+    }
 
     /* bsp_param_store test */
 
@@ -191,10 +163,14 @@ int main(void)
      *                     FLASH 中执行，手册要求"仅可放在零等待区 FLASH"，见
      *                     bsp_param_store.h:27 的警告）；
      *    - FLASH->STATR ：bit2 PGERR / bit4 WRPRTERR 是否置位。 */
-    // Init_Flag = bsp_param_store_ops->pf_init(&bsp_param_store_board);
+    //* Init_Flag = bsp_param_store_ops->pf_init(&bsp_param_store_board);
     // Write_Flag = bsp_param_store_ops->pf_save(&bsp_param_store_board);
 
     /* adc注入组采样与触发测试 */ 
+    // svc_foc_ops->pf_init(&svc_foc_motor);
+
+    // app_foc_control_ops->pf_init(&app_foc_control_motor);
+
     // bsp_motor_ctrl_ops->pf_init(&bsp_motor_ctrl_three_phase);
     // bsp_motor_ctrl_ops->pf_set_duty(&bsp_motor_ctrl_three_phase,3000,1500,600);
     
@@ -202,6 +178,7 @@ int main(void)
     //                         hal_gpio_io_test_pin_table,
     //                         HAL_GPIO_TABLE_COUNT(hal_gpio_io_test_pin_table));
     
+    //* bsp_current_sense_ops->pf_init(&bsp_current_sense_three_phase);
     // bsp_current_sense_ops->pf_init(&bsp_current_sense_three_phase);
 
     // hal_adc_ops->pf_enable_injected_irq(&hal_adc_injected,1);
@@ -214,6 +191,7 @@ int main(void)
     // bsp_comm_mgr_ops->pf_init(&bsp_comm_mgr_debug);
 
     /* bsp_comm_mgr rx_idle test */
+    //* bsp_comm_mgr_ops->pf_init(&bsp_comm_mgr_debug);
     // bsp_comm_mgr_ops->pf_init(&bsp_comm_mgr_debug);
     // bsp_comm_mgr_ops->pf_enable_rx_irq(&bsp_comm_mgr_debug,ENABLE);
 
