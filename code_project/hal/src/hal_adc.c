@@ -338,7 +338,7 @@ hal_adc_status_enum hal_adc_get_injected_value(hal_adc_t *p_object,
                                                uint16_t *p_value)
 {
     if ((!hal_adc_is_object_valid(p_object)) || (p_value == NULL) ||
-        (rank == 0U) || (rank > HAL_ADC_INJECTED_CHANNEL_COUNT)) {
+        (rank == 0U)) {
         return hal_adc_err_param;
     }
 

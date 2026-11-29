@@ -3,10 +3,11 @@
  * @brief 应用层 FOC 控制接口（零点标定 + Q15 d 轴角度强拖）。
  * @details 本模块只做**控制业务**，FOC 运算与 PWM 下发全部经服务层函数表 svc_foc_ops：
  *          - 零点标定（整合为单一入口）：首次调用自启动并施加 d 轴矢量（电角度 0）→
- *            保持 zero_align_time_us → 按固定间隔连续采集 zero_align_sample_count 次
+ *            按 TIM2 tick 保持 zero_align_time_ticks → 按 TIM2 tick 间隔连续采集
+ *            zero_align_sample_count 次
  *            编码器机械角并求平均 → 反算并写回零点偏置 → 撤掉矢量；全程非阻塞，由上层
- *            按 elapsed_us 周期调用同一函数推进，无需单独的启动接口；内部由通用状态机
- *            服务 svc_fsm 驱动（energizing → sampling → done 三个状态，状态函数见 .c）；
+ *            按 elapsed_us 周期调用同一函数推进，无需单独的启动接口；内部由业务对象中的
+ *            阶段与计时字段配合 switch 状态机驱动（energizing → sampling → done）；
  *          - Q15 d 轴角度强拖：按 ADC 注入中断频率推进电角度 → 调
  *            svc_foc_ops->pf_output_dq_pwm() 输出 Ud、Uq=0 的 d 轴电压并下发三相 PWM；
  *          - 对外接口：初始化、零点标定、Q15 d 轴强拖、状态查询；
@@ -21,7 +22,6 @@
 #ifndef __APP_FOC_CONTROL_H__
 #define __APP_FOC_CONTROL_H__
 
-#include "svc_fsm.h"
 #include "svc_foc.h"
 
 #ifdef __cplusplus
@@ -60,10 +60,10 @@ typedef enum {
  * @details 只放控制业务参数；PWM 满量程、母线电压、运算类型、调制方式在服务层配置表里
  *          （svc_foc.c 的 s_svc_foc_config），编码器极对数/方向等硬件事实在 bsp_encoder 里。
  *          - encoder_resolution_bits：编码器单圈位数（MT6701 为 14 位），零点偏置按它取模；
- *          - zero_align_voltage_q15 / zero_align_time_us：零点标定施加的 d 轴电压标幺值（Q15）与
- *            保持时间；
- *          - zero_align_sample_count / zero_align_sample_interval_us：保持结束后连续采样
- *            机械角的次数与间隔（采样窗口 = 次数 × 间隔），均值即零点位置；
+ *          - zero_align_voltage_q15 / zero_align_time_ticks：零点标定施加的 d 轴电压标幺值（Q15）与
+ *            TIM2 计数保持时间（每 tick = 0.5 us）；
+ *          - zero_align_sample_count / zero_align_sample_interval_ticks：保持结束后连续采样
+ *            机械角的次数与 TIM2 tick 间隔（每 tick = 0.5 us），均值即零点位置；
  *          - open_loop_ud_q15 / open_loop_frequency_hz：强拖 d 轴电压标幺值（Q15）与电频率（Hz）；
  *            电频率必须是 PWM 开关频率的整数约数，角度步进在 init 时预计算。
  */
@@ -71,9 +71,9 @@ typedef struct {
     uint8_t encoder_resolution_bits;  /**< 编码器单圈分辨率位数（MT6701 为 14） */
 
     PLAT_IQ_TYPE zero_align_voltage_q15; /**< 零点标定 d 轴电压标幺值（Q15） */
-    uint32_t zero_align_time_us;      /**< 对齐矢量保持时间（µs） */
+    uint32_t zero_align_time_ticks;    /**< 对齐矢量保持时间（TIM2 tick） */
     uint16_t zero_align_sample_count; /**< 求均值的采样次数（1 ~ 64） */
-    uint32_t zero_align_sample_interval_us; /**< 采样间隔（µs） */
+    uint32_t zero_align_sample_interval_ticks; /**< TIM2 采样间隔（每 tick = 0.5 us） */
 
     PLAT_IQ_TYPE open_loop_ud_q15;     /**< d 轴强拖电压标幺值（Q15） */
     uint16_t open_loop_frequency_hz;   /**< 强拖电频率（Hz），须为开关频率的整数约数 */
@@ -95,9 +95,10 @@ typedef struct {
 
     uint16_t encoder_resolution;        /**< 编码器单圈计数（init 时由 config 位数算出） */
 
-    app_foc_control_align_state_enum zero_align_state; /**< 零点标定阶段（由状态机同步） */
-    svc_fsm_t zero_align_fsm;                /**< 零点标定状态机（svc_fsm 框架实例） */
-    uint32_t zero_align_sample_timer_us;     /**< 距上次采样累积的时间（µs） */
+    app_foc_control_align_state_enum zero_align_state; /**< 对齐/偏置校准阶段 */
+    uint32_t zero_align_elapsed_ticks;        /**< TIM2 对齐等待累计计数 */
+    uint16_t zero_align_last_counter;         /**< 上次读取的 TIM2 计数值 */
+    uint32_t zero_align_sample_elapsed_ticks; /**< 距上次采样累计的 TIM2 计数 */
     uint16_t zero_align_sample_index;        /**< 已完成的采样次数 */
     uint8_t zero_align_retry_count;          /**< 连续采样失败次数（超限则判错） */
     uint32_t zero_align_reference_counts;    /**< 首次采样的机械角（求均值参考点） */
@@ -124,26 +125,22 @@ app_foc_control_status_enum app_foc_control_init(app_foc_control_t *p_object);
 /**
  * @brief 零点标定（整合入口，非阻塞）：首次调用自启动并施加对齐矢量，之后每次调用推进
  *        一步，直到阶段变为 done，期间的错误由返回值上报。
- * @details 内部由 svc_fsm 状态机驱动，三个阶段各对应一个状态函数（见 .c 的状态表）：
- *          1) energizing（enter 施加对齐矢量：电角度 0、Ud = zero_align_voltage_q15、Uq = 0；
- *             run 用 svc_fsm_get_state_elapsed_us() 判断保持时间到 → 请求 sampling）；
- *          2) sampling（enter 复位采样统计；run 每 zero_align_sample_interval_us 采一次
- *             编码器机械角，以首次采样为参考点按**最短弧差**累加，避免 0/单圈计数 边界
- *             跨零导致均值失真；采满 zero_align_sample_count 次 → 请求 done）；
- *          3) done（enter 求平均得到零点位置，按 BSP 公式 zero_aligned = (raw + zero_offset)
- *             & mask 反算 zero_offset = (单圈计数 - 平均机械角) mod 单圈计数，写回
- *             bsp_encoder_mt6701.config 并置 is_zero_aligned，刷新电角度，最后以
- *             dq = (0, 0) 撤掉对齐矢量，三相占空比回到 50%）。
+ * @details 内部由业务对象阶段字段和 switch 状态机驱动：首次调用在 PWM 关闭时校准 U/V
+ *          电流零偏，然后施加对齐矢量；通过 TIM2 计数累计等待 zero_align_time_ticks 后，
+ *          再进入 sampling，并继续推进 energizing → sampling → done。
+ *          sampling 每 zero_align_sample_interval_ticks 个 TIM2 tick 采一次编码器机械角，
+ *          以首次采样为参考点，按**最短弧差**累加，避免 0/单圈计数边界跨零导致均值失真；采满
+ *          zero_align_sample_count 次后进入 done。done 求平均得到零点位置，按 BSP 公式
+ *          zero_aligned = (raw + zero_offset) & mask 反算零点偏置、刷新电角度，最后以
+ *          dq = (0, 0) 撤掉对齐矢量，三相占空比回到 50%。
  * @note 编码器单次 CRC 失败不致命：本次采样作废，下次间隔重试；连续失败超过上限则判错。
  * @param p_object 应用 FOC 控制对象指针。
- * @param elapsed_us 距上次调用的时间（µs），用于保持计时与采样间隔计时。
  * @retval app_foc_control_ok 操作成功（含"已完成"的空操作）。
  * @retval app_foc_control_err_param 参数无效。
  * @retval app_foc_control_err_state 对象未就绪、编码器采样失败或服务层/PWM 下发失败。
  * @retval app_foc_control_err_unsupported 服务层运算类型或调制方式不受支持。
  */
-app_foc_control_status_enum app_foc_control_zero_calibrate(app_foc_control_t *p_object,
-                                                           uint32_t elapsed_us);
+app_foc_control_status_enum app_foc_control_zero_calibrate(app_foc_control_t *p_object);
 
 /**
  * @brief 按 ADC 中断计数推进 Q15 d 轴电角度强拖。
@@ -156,6 +153,21 @@ app_foc_control_status_enum app_foc_control_zero_calibrate(app_foc_control_t *p_
  * @retval app_foc_control_err_state 对象未就绪或服务层/PWM 拒绝。
  */
 app_foc_control_status_enum app_foc_control_open_loop_d_q15(app_foc_control_t *p_object);
+
+/**
+ * @brief 使用零点对齐后的实际电角度执行 q 轴开环电压控制。
+ * @details 每次调用采样编码器并刷新零点对齐电角度，以该实际角度输出 Ud=0、Uq=q_voltage_pu；
+ *          调用前必须完成零点对齐。
+ * @param p_object 应用 FOC 控制对象指针。
+ * @param q_voltage_pu q 轴电压标幺值（Q15）。
+ * @retval app_foc_control_ok 操作成功。
+ * @retval app_foc_control_err_param 参数无效。
+ * @retval app_foc_control_err_not_aligned 尚未完成编码器零点对齐。
+ * @retval app_foc_control_err_state 编码器采样或服务层/PWM 输出失败。
+ */
+app_foc_control_status_enum app_foc_control_open_loop_aligned_q_q15(
+    app_foc_control_t *p_object,
+    PLAT_IQ_TYPE q_voltage_pu);
 
 /**
  * @brief 查询应用 FOC 控制对象当前状态。
@@ -173,10 +185,13 @@ typedef struct {
     /** @brief 初始化（见 app_foc_control_init）。 */
     app_foc_control_status_enum (*pf_init)(app_foc_control_t *p_object);
     /** @brief 零点标定（见 app_foc_control_zero_calibrate）。 */
-    app_foc_control_status_enum (*pf_zero_calibrate)(app_foc_control_t *p_object,
-                                                     uint32_t elapsed_us);
-    /** @brief Q15 d 轴角度强拖（见 app_foc_control_open_loop_d_q15）。 */
+    app_foc_control_status_enum (*pf_zero_calibrate)(app_foc_control_t *p_object);
+    /** @brief 软件角度步进的 Q15 d 轴强拖（见 app_foc_control_open_loop_d_q15）。 */
     app_foc_control_status_enum (*pf_open_loop_d_q15)(app_foc_control_t *p_object);
+    /** @brief 使用对齐后实际电角度、给定 Uq 的 Q15 开环控制。 */
+    app_foc_control_status_enum (*pf_open_loop_aligned_q_q15)(
+        app_foc_control_t *p_object,
+        PLAT_IQ_TYPE q_voltage_pu);
     /** @brief 查询对象状态（见 app_foc_control_get_state）。 */
     app_foc_control_state_enum (*pf_get_state)(const app_foc_control_t *p_object);
 } app_foc_control_ops_t;
