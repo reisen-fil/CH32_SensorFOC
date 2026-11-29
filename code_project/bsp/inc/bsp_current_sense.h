@@ -115,7 +115,7 @@ bsp_current_sense_status_enum bsp_current_sense_init(bsp_current_sense_t *p_obje
  */
 bsp_current_sense_status_enum bsp_current_sense_calc(bsp_current_sense_t *p_object);
 
-/** @brief 零电流偏置标定：把当前两路注入读数记为新的零电流偏置。 */
+/** @brief 零电流偏置标定：读取 20 组 U/V 注入 ADC 原始值并取平均作为新偏置。 */
 bsp_current_sense_status_enum bsp_current_sense_calibrate(
     bsp_current_sense_t *p_object);
 

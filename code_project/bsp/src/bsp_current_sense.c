@@ -30,10 +30,11 @@
 #define BSP_CURRENT_SENSE_GAIN_MILLI          (7333U)
 #define BSP_CURRENT_SENSE_ADC_VREF_MV         (3300U)
 #define BSP_CURRENT_SENSE_ADC_FULL_SCALE      (4095U)
+#define BSP_CURRENT_SENSE_OFFSET_SAMPLE_COUNT  (20U)
 #define BSP_CURRENT_SENSE_OFFSET_RAW_U        (2048)
 #define BSP_CURRENT_SENSE_OFFSET_RAW_V        (2048)
-#define BSP_CURRENT_SENSE_INJECTED_RANK_U     (3U)
-#define BSP_CURRENT_SENSE_INJECTED_RANK_V     (4U)
+#define BSP_CURRENT_SENSE_INJECTED_RANK_U     (PLAT_ADC_INJECTED_CHANNEL_3)
+#define BSP_CURRENT_SENSE_INJECTED_RANK_V     (PLAT_ADC_INJECTED_CHANNEL_4)
 
 /**
  * @brief 电流采样最小有效窗口，单位为 TIM1 计数。
@@ -426,8 +427,9 @@ bsp_current_sense_status_enum bsp_current_sense_calc(bsp_current_sense_t *p_obje
 
 /**
  * @brief 标定 U/V 两相零电流 ADC 偏置。
- * @details 调用时必须保证电机无电流、PWM 输出已关闭。当前 ADC 注入值被保存到 raw 数组，
- *          同时覆盖 U/V 配置偏置；W 相没有独立 ADC 通道，其偏置保持为 0，继续由两相重构。
+ * @details 调用时必须保证电机无电流、PWM 输出已关闭。通过 TIM2 间隔读取 20 组 U/V 注入
+ *          ADC 原始值并求平均，结果保存到 raw 数组并覆盖 U/V 配置偏置；W 相没有独立 ADC
+ *          通道，其偏置保持为 0，继续由两相重构。
  * @param p_object 电流采样对象指针。
  * @retval bsp_current_sense_ok 标定成功。
  * @retval bsp_current_sense_err_param 对象为空或尚未初始化。
@@ -436,23 +438,59 @@ bsp_current_sense_status_enum bsp_current_sense_calc(bsp_current_sense_t *p_obje
 bsp_current_sense_status_enum bsp_current_sense_calibrate(
     bsp_current_sense_t *p_object)
 {
+    uint32_t sum_u = 0U;
+    uint32_t sum_v = 0U;
     uint16_t raw_u = 0U;
     uint16_t raw_v = 0U;
+    uint16_t previous_counter = 0U;
+    uint16_t current_counter;
+    uint16_t elapsed_ticks;
+    uint32_t sample_elapsed_ticks = 0U;
+    uint8_t sample;
 
     if ((p_object == NULL) || (p_object->state == bsp_current_sense_state_reset)) {
         return bsp_current_sense_err_param;
     }
-    if (bsp_current_sense_read_raw(p_object, &raw_u, &raw_v) != bsp_current_sense_ok) {
-        p_object->state = bsp_current_sense_state_error;
+
+    if (hal_tim_ops->pf_get_counter(&hal_tim_timebase, &previous_counter) != hal_tim_ok) {
         return bsp_current_sense_err_state;
     }
 
-    /* 保存标定采样值，并将其作为后续 calc() 使用的零电流基准。 */
+    /* TIM2 以 0.5 us 计数；每累计 12,000 tick（6 ms）读取一组新注入样本。 */
+    for (sample = 0U; sample < BSP_CURRENT_SENSE_OFFSET_SAMPLE_COUNT; sample++) {
+        do {
+            if (hal_tim_ops->pf_get_counter(&hal_tim_timebase, &current_counter)
+                != hal_tim_ok) {
+                return bsp_current_sense_err_state;
+            }
+            elapsed_ticks = (current_counter >= previous_counter)
+                ? (uint16_t)(current_counter - previous_counter)
+                : (uint16_t)(HAL_TIM_TIMEBASE_PERIOD - previous_counter + 1U +
+                             current_counter);
+            sample_elapsed_ticks += elapsed_ticks;
+            previous_counter = current_counter;
+        } while (sample_elapsed_ticks < 12000U);
+        sample_elapsed_ticks = 0U;
+
+        if (bsp_current_sense_read_raw(p_object, &raw_u, &raw_v)
+            != bsp_current_sense_ok) {
+            p_object->state = bsp_current_sense_state_error;
+            return bsp_current_sense_err_state;
+        }
+        sum_u += raw_u;
+        sum_v += raw_v;
+    }
+
+    /* 平均 20 次原始 ADC 讀值，降低量化雜訊對零電流基準的影響。 */
+    raw_u = (uint16_t)((sum_u + (BSP_CURRENT_SENSE_OFFSET_SAMPLE_COUNT / 2U)) /
+                       BSP_CURRENT_SENSE_OFFSET_SAMPLE_COUNT);
+    raw_v = (uint16_t)((sum_v + (BSP_CURRENT_SENSE_OFFSET_SAMPLE_COUNT / 2U)) /
+                       BSP_CURRENT_SENSE_OFFSET_SAMPLE_COUNT);
+
     p_object->raw[bsp_current_sense_phase_u] = raw_u;
     p_object->raw[bsp_current_sense_phase_v] = raw_v;
     p_object->config.offset_raw[bsp_current_sense_phase_u] = (int32_t)raw_u;
     p_object->config.offset_raw[bsp_current_sense_phase_v] = (int32_t)raw_v;
-
     return bsp_current_sense_ok;
 }
 

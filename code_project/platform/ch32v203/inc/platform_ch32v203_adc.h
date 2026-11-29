@@ -78,6 +78,10 @@
 /** @brief ADC 校准等待次数上限（防止硬件异常时死等）。 */
 #define PLAT_ADC_CALIBRATION_TIMEOUT           (100000U)
 
+/** @brief ADC 注入组采样通道地址 */
+#define PLAT_ADC_INJECTED_CHANNEL_3           ADC_InjectedChannel_3
+#define PLAT_ADC_INJECTED_CHANNEL_4           ADC_InjectedChannel_4
+
 /* --------------------------------------------------------------------------
  * 类型接入宏：把平台层用到的厂商类型名收敛到本头的宏体里，
  * platform_ch32v203_adc.c 内只出现 PLAT_* 名字，不再直接书写厂商类型。
