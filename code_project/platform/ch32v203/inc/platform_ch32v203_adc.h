@@ -36,6 +36,13 @@
 #define PLAT_ADC_DATA_ALIGN_RIGHT              ADC_DataAlign_Right
 #define PLAT_ADC_DATA_ALIGN_LEFT               ADC_DataAlign_Left
 
+/** @brief ADC 输出缓冲区使能。 */
+#define PLAT_ADC_OUTPUT_BUFFER_ENABLE          ADC_OutputBuffer_Enable
+#define PLAT_ADC_OUTPUT_BUFFER_DISABLE         ADC_OutputBuffer_Disable
+
+/** @brief ADC PGA增益。 */
+#define PLAT_ADC_PGA_GAIN_1                    ADC_Pga_1
+
 /** @brief ADC 通道（CH32V203 通道 0..9）。 */
 #define PLAT_ADC_CHANNEL_0                     ADC_Channel_0
 #define PLAT_ADC_CHANNEL_1                     ADC_Channel_1
@@ -91,6 +98,9 @@ typedef struct {
     uint32_t external_trigger;  /**< 规则通道外部触发，PLAT_ADC_EXTERNAL_TRIG_x */
     uint32_t data_align;        /**< PLAT_ADC_DATA_ALIGN_x */
     uint8_t channel_count;      /**< 规则序列长度 */
+    uint32_t output_buffer;
+    uint32_t pga_gain;
+    
 } platform_ch32v203_adc_config_t;
 
 /**

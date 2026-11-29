@@ -68,6 +68,8 @@ typedef struct {
     uint32_t external_trigger;  /**< 规则通道触发源，PLAT_ADC_EXTERNAL_TRIG_x */
     uint32_t data_align;        /**< PLAT_ADC_DATA_ALIGN_x */
     uint8_t channel_count;      /**< 序列长度 */
+    uint32_t output_buffer;
+    uint32_t pga_gain;
     uint32_t timeout_count;     /**< 保留：采样等待超时计数 */
     void *p_user_data;
 } hal_adc_config_t;

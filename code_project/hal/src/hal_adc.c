@@ -39,6 +39,8 @@ static const hal_adc_config_t s_adc_reguler_config = {
     .external_trigger = PLAT_ADC_EXTERNAL_TRIG_NONE,
     .data_align = PLAT_ADC_DATA_ALIGN_RIGHT,
     .channel_count = HAL_ADC_REGULER_CHANNEL_COUNT,
+    .output_buffer = PLAT_ADC_OUTPUT_BUFFER_DISABLE,
+    .pga_gain = PLAT_ADC_PGA_GAIN_1,
     .timeout_count = 100000U,
     .p_user_data = NULL
 };
@@ -51,6 +53,8 @@ static const hal_adc_config_t s_adc_injected_config = {
     .external_trigger = PLAT_ADC_EXTERNAL_TRIG_NONE,
     .data_align = PLAT_ADC_DATA_ALIGN_RIGHT,
     .channel_count = HAL_ADC_INJECTED_CHANNEL_COUNT,
+    .output_buffer = PLAT_ADC_OUTPUT_BUFFER_DISABLE,
+    .pga_gain = PLAT_ADC_PGA_GAIN_1,    
     .timeout_count = 100000U,
     .p_user_data = NULL
 };
@@ -132,6 +136,8 @@ hal_adc_status_enum hal_adc_init(hal_adc_t *p_object)
     platform_config.external_trigger = p_object->config.external_trigger;
     platform_config.data_align = p_object->config.data_align;
     platform_config.channel_count = p_object->config.channel_count;
+    platform_config.output_buffer = p_object->config.output_buffer;
+    platform_config.pga_gain = p_object->config.pga_gain;
 
     if ((!plat_ch32v203_adc_ops->pf_clock_enable(instance)) ||
         (!plat_ch32v203_adc_ops->pf_deinit(instance)) ||

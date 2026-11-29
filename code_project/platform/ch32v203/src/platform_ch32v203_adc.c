@@ -77,7 +77,7 @@ static bool plat_ch32v203_adc_config(
     uintptr_t instance,
     const platform_ch32v203_adc_config_t *p_config)
 {
-    PLAT_ADC_INIT_TYPE init_config;
+    PLAT_ADC_INIT_TYPE init_config = {0};
 
     if ((p_config == NULL) || (!plat_ch32v203_adc_is_valid(instance))) {
         return false;
@@ -90,6 +90,8 @@ static bool plat_ch32v203_adc_config(
     init_config.ADC_ExternalTrigConv = p_config->external_trigger;
     init_config.ADC_DataAlign = p_config->data_align;
     init_config.ADC_NbrOfChannel = p_config->channel_count;
+    init_config.ADC_OutputBuffer = p_config->output_buffer;
+    init_config.ADC_Pga = p_config->pga_gain;
 
     ADC_Init((PLAT_ADC_INSTANCE_TYPE *)(instance), &init_config);
     return true;
